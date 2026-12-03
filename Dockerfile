@@ -1,10 +1,12 @@
-FROM rocker/r-ver:4.1.2
+# Partiamo dalla versione di R indicata nel paper per scRNA-seq (R 4.1.2)
+FROM rocker/rstudio:4.1.2
 
 USER root
 
 ARG PYVER=3.11.11
 ARG CRAN_SNAPSHOT=https://p3m.dev/cran/__linux__/focal/2021-04-01
 
+# Dipendenze di sistema per compilare Python, Jupyter, pacchetti R/Seurat v3 e scaricare da SRA
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     wget \
@@ -20,23 +22,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-dev \
     libbz2-dev \
     liblzma-dev \
-    libcurl4-openssl-dev \
+    tk-dev \
+    uuid-dev \
+    libglpk-dev \
     libxml2-dev \
+    libxt-dev \
+    libcurl4-openssl-dev \
     libhdf5-dev \
     libpng-dev \
-    libxt-dev \
     libfontconfig1-dev \
     libfreetype6-dev \
     libharfbuzz-dev \
     libfribidi-dev \
     libtiff5-dev \
     libjpeg-dev \
-    tk-dev \
-    uuid-dev \
     sra-toolkit \
     && rm -rf /var/lib/apt/lists/*
 
-# 1. Python per JupyterHub / JupyterLab / Kernels (impostazioni del server)
+# Installiamo Seurat v3 (3.2.3) e i pacchetti richiesti da Single-cell_RNA-seq.R da snapshot CRAN coerente
+RUN R -e "install.packages(c('remotes', 'dplyr', 'patchwork', 'ggplot2', 'cowplot', 'RColorBrewer', 'pheatmap', 'readr', 'tidyr', 'viridis', 'uwot', 'Rtsne', 'Matrix', 'hdf5r'), repos='${CRAN_SNAPSHOT}')" \
+    && R -e "remotes::install_version('Seurat', version = '3.2.3', repos='${CRAN_SNAPSHOT}', upgrade = 'never')"
+
+# Compiliamo Python per l'ambiente JupyterHub del server
 RUN mkdir -p /tmp/python-src /home/python4Jup \
     && wget -O /tmp/python-src/Python.tgz https://www.python.org/ftp/python/${PYVER}/Python-${PYVER}.tgz \
     && cd /tmp/python-src \
@@ -80,14 +87,12 @@ RUN /home/python4Jup/bin/python3 -m ipykernel install \
          done; \
        fi
 
-# 2. Pacchetti R per Single-cell_RNA-seq.R (Seurat v3 + dipendenze + IRkernel su R 4.1.2)
-RUN echo "options(repos = c(CRAN = '${CRAN_SNAPSHOT}'))" >> /usr/local/lib/R/etc/Rprofile.site \
-    && R -e "install.packages(c('remotes', 'IRkernel', 'dplyr', 'patchwork', 'ggplot2', 'cowplot', 'RColorBrewer', 'pheatmap', 'readr', 'tidyr', 'viridis', 'uwot', 'Rtsne', 'Matrix', 'hdf5r')); \
-            remotes::install_version('Seurat', version = '3.2.3', upgrade = 'never'); \
-            PATH='/home/python4Jup/bin:'\$PATH; \
-            IRkernel::installspec(user = FALSE, name = 'ir', displayname = 'R 4.1.2 (Seurat v3)', prefix = '/home/python4Jup')"
-
-RUN chown -R jovyan:jovyan /home/jovyan /home/python4Jup \
+# Colleghiamo R 4.1.2 con Seurat v3 a JupyterHub
+RUN if command -v R >/dev/null 2>&1; then \
+         R -e "if (!requireNamespace('IRkernel', quietly=TRUE)) install.packages('IRkernel', repos='${CRAN_SNAPSHOT}')" && \
+         PATH="/home/python4Jup/bin:$PATH" R -e "IRkernel::installspec(user = FALSE, name = 'ir', displayname = 'R 4.1.2 (Seurat v3)', prefix='/home/python4Jup')"; \
+       fi \
+    && chown -R jovyan:jovyan /home/jovyan /home/python4Jup \
     && rm -rf /var/lib/apt/lists/* /tmp/python-src
 
 ENV HOME=/home/jovyan
