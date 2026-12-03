@@ -7,8 +7,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-
+  IMAGE_NAME: ${{ fromJSON(format('"{0}"', github.repository)) }}
+  
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
