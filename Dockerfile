@@ -1,14 +1,15 @@
-# Partiamo dalla versione di R indicata nel paper per scRNA-seq (R 4.1.2)
-FROM rocker/rstudio:4.1.2
+FROM rocker/r-ver:4.1.2
 
 USER root
 
+ENV DEBIAN_FRONTEND=noninteractive
 ARG PYVER=3.11.11
 ARG CRAN_SNAPSHOT=https://p3m.dev/cran/__linux__/focal/2021-04-01
 
-# Dipendenze di sistema per compilare Python, Jupyter, pacchetti R/Seurat v3 e scaricare da SRA
+# 1. Dipendenze di sistema per Python, Jupyter, R/Seurat v3 e compilazione pacchetti
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    gfortran \
     wget \
     curl \
     ca-certificates \
@@ -34,16 +35,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libfreetype6-dev \
     libharfbuzz-dev \
     libfribidi-dev \
-    libtiff5-dev \
+    libtiff-dev \
     libjpeg-dev \
-    sra-toolkit \
     && rm -rf /var/lib/apt/lists/*
 
-# Installiamo Seurat v3 (3.2.3) e i pacchetti richiesti da Single-cell_RNA-seq.R da snapshot CRAN coerente
-RUN R -e "install.packages(c('remotes', 'dplyr', 'patchwork', 'ggplot2', 'cowplot', 'RColorBrewer', 'pheatmap', 'readr', 'tidyr', 'viridis', 'uwot', 'Rtsne', 'Matrix', 'hdf5r'), repos='${CRAN_SNAPSHOT}')" \
-    && R -e "remotes::install_version('Seurat', version = '3.2.3', repos='${CRAN_SNAPSHOT}', upgrade = 'never')"
-
-# Compiliamo Python per l'ambiente JupyterHub del server
+# 2. Python per l'ambiente JupyterHub del server
 RUN mkdir -p /tmp/python-src /home/python4Jup \
     && wget -O /tmp/python-src/Python.tgz https://www.python.org/ftp/python/${PYVER}/Python-${PYVER}.tgz \
     && cd /tmp/python-src \
@@ -87,7 +83,10 @@ RUN /home/python4Jup/bin/python3 -m ipykernel install \
          done; \
        fi
 
-# Colleghiamo R 4.1.2 con Seurat v3 a JupyterHub
+# 3. Pacchetti R per Single-cell_RNA-seq.R (Seurat 3.2.3 + dipendenze + IRkernel)
+RUN R -e "install.packages(c('remotes', 'dplyr', 'patchwork', 'ggplot2', 'cowplot', 'RColorBrewer', 'pheatmap', 'readr', 'tidyr', 'viridis', 'uwot', 'Rtsne', 'Matrix', 'hdf5r'), repos='${CRAN_SNAPSHOT}')" \
+    && R -e "remotes::install_version('Seurat', version = '3.2.3', repos='${CRAN_SNAPSHOT}', upgrade = 'never')"
+
 RUN if command -v R >/dev/null 2>&1; then \
          R -e "if (!requireNamespace('IRkernel', quietly=TRUE)) install.packages('IRkernel', repos='${CRAN_SNAPSHOT}')" && \
          PATH="/home/python4Jup/bin:$PATH" R -e "IRkernel::installspec(user = FALSE, name = 'ir', displayname = 'R 4.1.2 (Seurat v3)', prefix='/home/python4Jup')"; \
